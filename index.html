@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VIBE MOONSHOT | PRO</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { background: #020202; color: #fff; font-family: 'Inter', sans-serif; }
+        .glass { background: rgba(23, 23, 23, 0.7); backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,0.05); }
+        .tab-active { background: #10b981; color: #000; }
+    </style>
+</head>
+<body class="p-4 md:p-10">
+    <div class="max-w-7xl mx-auto">
+        <header class="flex flex-col md:flex-row justify-between items-start mb-10 gap-6">
+            <div>
+                <h1 class="text-4xl font-black italic text-emerald-500 uppercase tracking-tighter">Vibe Moonshot</h1>
+                <p class="text-zinc-500 text-[10px] font-black tracking-[0.3em] mt-1 uppercase">Dynamic Timeframe Engine</p>
+            </div>
+            <div class="glass p-1 rounded-xl flex gap-1">
+                <button onclick="setFilter(15, this)" class="t-btn px-4 py-2 rounded-lg text-[10px] font-black uppercase transition-all text-zinc-500">15m</button>
+                <button onclick="setFilter(30, this)" class="t-btn px-4 py-2 rounded-lg text-[10px] font-black uppercase transition-all tab-active">30m</button>
+                <button onclick="setFilter(45, this)" class="t-btn px-4 py-2 rounded-lg text-[10px] font-black uppercase transition-all text-zinc-500">45m</button>
+                <button onclick="setFilter(120, this)" class="t-btn px-4 py-2 rounded-lg text-[10px] font-black uppercase transition-all text-zinc-500">2h</button>
+            </div>
+        </header>
+
+        <div id="grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"></div>
+    </div>
+
+    <script>
+        // ── YOUR API KEY ──────────────────────────────────────────────
+        const API_KEY = "97af93a9c39de2bf80feed7571d9d6d9";
+        // ─────────────────────────────────────────────────────────────
+
+        let currentTimeframe = 30;
+
+        function setFilter(mins, el) {
+            document.querySelectorAll('.t-btn').forEach(b => {
+                b.classList.remove('tab-active');
+                b.classList.add('text-zinc-500');
+            });
+            el.classList.add('tab-active');
+            el.classList.remove('text-zinc-500');
+            currentTimeframe = mins;
+            load();
+        }
+
+        async function load() {
+            const grid = document.getElementById('grid');
+            grid.innerHTML = '<div class="col-span-full text-center py-20 text-zinc-600 animate-pulse font-black uppercase tracking-widest">Scanning Markets...</div>';
+
+            try {
+                const url = `https://api.the-odds-api.com/v4/sports/upcoming/odds/?apiKey=${API_KEY}&regions=uk,eu,us&markets=h2h,totals&oddsFormat=decimal`;
+                const response = await fetch(url);
+
+                if (!response.ok) {
+                    const err = await response.json();
+                    throw new Error(err.message || `API error ${response.status}`);
+                }
+
+                const data = await response.json();
+                const now = Date.now();
+                const maxTime = now + currentTimeframe * 60 * 1000;
+
+                const filtered = data.filter(game => {
+                    const t = new Date(game.commence_time).getTime();
+                    return t > now && t <= maxTime;
+                });
+
+                if (filtered.length === 0) {
+                    grid.innerHTML = `<div class="col-span-full text-center py-20 text-zinc-500">No matches starting within ${currentTimeframe} mins.</div>`;
+                    return;
+                }
+
+                const predictions = filtered.map(m => {
+                    const h2h = m.bookmakers[0]?.markets.find(mk => mk.key === 'h2h')?.outcomes || [];
+                    const hOdds = h2h.find(o => o.name === m.home_team)?.price || 2.0;
+                    const aOdds = h2h.find(o => o.name === m.away_team)?.price || 2.0;
+                    const diffMins = Math.round((new Date(m.commence_time).getTime() - now) / 60000);
+
+                    let icon = "⚽", m1 = "1X/X2", m2 = "O/U 2.5";
+                    const s = m.sport_key.toLowerCase();
+                    if (s.includes('tennis'))     { icon = "🎾"; m1 = "Winner";  m2 = "O/U Games"; }
+                    else if (s.includes('hockey'))     { icon = "🏒"; m1 = "60m ML"; m2 = "O/U 5.5";  }
+                    else if (s.includes('basketball')) { icon = "🏀"; m1 = "ML";     m2 = "O/U 220.5";}
+
+                    return {
+                        match: `${m.home_team} vs ${m.away_team}`,
+                        league: m.sport_title,
+                        startsIn: diffMins,
+                        icon, m1, m2,
+                        win: hOdds < aOdds ? m.home_team : m.away_team,
+                        risk: hOdds < 1.5 || aOdds < 1.5 ? "LOW RISK" : "HIGH RISK"
+                    };
+                });
+
+                grid.innerHTML = predictions.map(m => `
+                    <div class="glass p-6 rounded-3xl">
+                        <div class="flex justify-between items-start mb-6">
+                            <span class="text-2xl">${m.icon}</span>
+                            <div class="text-right">
+                                <span class="text-[10px] font-black text-emerald-500">IN ${m.startsIn} MINS</span>
+                                <div class="text-[7px] text-zinc-600 font-bold uppercase mt-1 tracking-tighter">${m.league}</div>
+                            </div>
+                        </div>
+                        <h3 class="font-black mb-6 text-lg uppercase tracking-tighter leading-none">${m.match}</h3>
+                        <div class="grid grid-cols-2 gap-3 mb-4">
+                            <div class="bg-black/40 p-3 rounded-xl border border-white/5">
+                                <p class="text-zinc-600 text-[7px] uppercase font-black mb-1">Pick</p>
+                                <b class="text-emerald-400 text-[11px] block truncate">${m.win}</b>
+                            </div>
+                            <div class="bg-black/40 p-3 rounded-xl border border-white/5">
+                                <p class="text-zinc-600 text-[7px] uppercase font-black mb-1">Market</p>
+                                <b class="text-white text-[11px] block truncate">${m.m1}</b>
+                            </div>
+                        </div>
+                        <div class="flex justify-between items-center pt-4 border-t border-white/5">
+                            <span class="text-[8px] font-black px-2 py-1 rounded bg-zinc-800 text-zinc-400 uppercase">${m.risk}</span>
+                            <span class="text-[10px] text-emerald-500 font-bold italic">${m.m2}</span>
+                        </div>
+                    </div>`).join('');
+
+            } catch (err) {
+                grid.innerHTML = `<div class="col-span-full text-center py-20 text-red-500 font-black uppercase tracking-widest">Error: ${err.message}</div>`;
+                console.error(err);
+            }
+        }
+
+        load();
+        setInterval(load, 60000);
+    </script>
+</body>
+</html>
